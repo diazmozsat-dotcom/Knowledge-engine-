@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARKIST.XE</title>
+
+<style>
+body{
+    margin:0;
+    font-family:Arial, Helvetica, sans-serif;
+    background:#0b1020;
+    color:#e5e7eb;
+    text-align:center;
+}
+header{
+    padding:40px 20px;
+}
+.logo{
+    font-size:50px;
+    color:orange;
+}
+h1{
+    margin:10px 0 0;
+    font-size:28px;
+    letter-spacing:2px;
+}
+#searchBox{
+    margin:20px auto;
+    width:90%;
+    max-width:700px;
+    display:flex;
+}
+#searchBox input{
+    flex:1;
+    padding:14px;
+    border-radius:30px 0 0 30px;
+    border:none;
+    outline:none;
+    font-size:16px;
+}
+#searchBox button{
+    padding:14px 25px;
+    border:none;
+    background:orange;
+    color:#000;
+    font-weight:bold;
+    border-radius:0 30px 30px 0;
+    cursor:pointer;
+}
+#results{
+    max-width:950px;
+    margin:40px auto;
+    padding:30px;
+    text-align:left;
+    background:#111827;
+    border-radius:12px;
+    line-height:1.6;
+}
+h2{ color:orange; margin-top:0; }
+h3{ color:#38bdf8; margin-top:25px; }
+</style>
+</head>
+
+<body>
+
+<header>
+<div class="logo">🪐</div>
+<h1>ARKIST.XE</h1>
+</header>
+
+<div id="searchBox">
+<input id="q" placeholder="Search anything..." 
+onkeydown="if(event.key==='Enter') search()">
+<button onclick="search()">Search</button>
+</div>
+
+<div id="results"></div>
+
+<script>
+
+function formatText(text){
+    return text.split("\n")
+        .filter(p => p.trim().length > 80)
+        .slice(0,40)
+        .map(p => `<p>${p}</p>`)
+        .join("");
+}
+
+async function search(){
+
+    const query = document.getElementById("q").value.trim();
+    if(!query) return;
+
+    const box = document.getElementById("results");
+    box.innerHTML = "Loading detailed data...";
+
+    try{
+
+        // Step 1: Wikipedia Search
+        const wikiSearch = await fetch(
+            `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&origin=*`
+        );
+        const ws = await wikiSearch.json();
+
+        if(!ws.query.search.length){
+            box.innerHTML = "No results found.";
+            return;
+        }
+
+        const title = ws.query.search[0].title;
+
+        // Parallel API Calls
+        const wikiArticle = fetch(
+            `https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&titles=${encodeURIComponent(title)}&origin=*`
+        );
+
+        const wikidata = fetch(
+            `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(title)}&language=en&format=json&origin=*`
+        );
+
+        const openalex = fetch(
+            `https://api.openalex.org/works?search=${encodeURIComponent(title)}`
+        );
+
+        const openlib = fetch(
+            `https://openlibrary.org/search.json?q=${encodeURIComponent(title)}`
+        );
+
+        const [wa, wd, oa, ol] = await Promise.all([
+            wikiArticle, wikidata, openalex, openlib
+        ]);
+
+        let html = `<h2>${title}</h2>`;
+
+        // Wikipedia Detailed Extract
+        const wikiData = await wa.json();
+        const page = wikiData.query.pages[Object.keys(wikiData.query.pages)[0]];
+        if(page.extract){
+            html += "<h3>Overview</h3>";
+            html += formatText(page.extract);
+        }
+
+        // Wikidata
+        const wdData = await wd.json();
+        if(wdData.search && wdData.search.length){
+            html += "<h3>Descriptions</h3><ul>";
+            wdData.search.slice(0,8).forEach(i=>{
+                if(i.description){
+                    html += `<li>${i.description}</li>`;
+                }
+            });
+            html += "</ul>";
+        }
+
+        // OpenAlex
+        const oaData = await oa.json();
+        if(oaData.results && oaData.results.length){
+            html += "<h3>Research Papers</h3><ul>";
+            oaData.results.slice(0,5).forEach(r=>{
+                html += `<li>${r.display_name || ""} (${r.publication_year || ""})</li>`;
+            });
+            html += "</ul>";
+        }
+
+        // Open Library
+        const olData = await ol.json();
+        if(olData.docs && olData.docs.length){
+            html += "<h3>Books</h3><ul>";
+            olData.docs.slice(0,5).forEach(b=>{
+                html += `<li>${b.title}</li>`;
+            });
+            html += "</ul>";
+        }
+
+        box.innerHTML = html;
+
+    }catch(e){
+        box.innerHTML = "Error loading data.";
+    }
+}
+
+</script>
+
+</body>
+</html>
